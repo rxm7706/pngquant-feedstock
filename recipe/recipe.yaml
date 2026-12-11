@@ -11,21 +11,36 @@ package:
 source:
   # crates.io, NOT the GitHub tag archive. Upstream keeps imagequant-sys as a
   # git SUBMODULE at lib/imagequant-sys and Cargo.toml declares it as a path
-  # dependency
+  # dependency; GitHub archives exclude submodules, so a tag-archive build dies
+  # with "failed to read $SRC_DIR/lib/imagequant-sys/Cargo.toml (No such file
+  # or directory)". The published crate has the path stripped to the registry
+  # version and ships Cargo.lock, so --locked works.
   url: https://static.crates.io/crates/pngquant/pngquant-${{ version }}.crate
   sha256: 68a12bdd8825f9989f4ee9a6ab0b42727dae57728b939ef63453366697a07232
   file_name: pngquant-${{ version }}.tar.gz
 
 build:
-  number: 1
+  number: 0
   script:
     env:
       CARGO_PROFILE_RELEASE_STRIP: symbols
       PYTHONUTF8: "1"
+      # osx_64 is cross-compiled from an osx_arm64 host in the deployed
+      # feedstock (conda-forge.yml build_platform: osx_64: osx_arm64). Rust's
+      # `pkg-config` crate refuses to probe pkg-config when TARGET != HOST
+      # unless this is set, and without it libpng-sys/lcms2-sys silently fall
+      # back to compiling their own vendored C sources -- which fails on
+      # macOS with `vendor/pngpriv.h:527:16: fatal error: 'fp.h' file not
+      # found` (a legacy Mac-Classic/Carbon code path absent from the
+      # conda-forge SDK). Setting this makes pkg-config actually find and
+      # link the libpng/lcms2/zlib host deps as intended. No-op on
+      # linux-64/win-64/osx-arm64, which don't cross-compile here.
       PKG_CONFIG_ALLOW_CROSS: "1"
     content:
       # Canonical conda-forge Rust CLI pattern: cargo auditable install with
       # --locked --no-track --bins, split install root per platform.
+      # The .crate is dropped in as a file (file_name above), not auto-extracted,
+      # so unpack it and build from the unpacked directory.
       - if: unix
         then: |
           tar xzf pngquant-${{ version }}.tar.gz
@@ -84,8 +99,8 @@ about:
 
 extra:
   recipe-maintainers:
-    - izahn
     - rxm7706
+    - izahn
     - killua156
     - soapy1
     - owenlamont
